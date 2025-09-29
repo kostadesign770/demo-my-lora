@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My Lora - יצירת מודל LoRA</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&display=swap" rel="stylesheet">
+    <script src="https://apis.google.com/js/api.js"></script>
+    <script src="https://accounts.google.com/gsi/client"></script>
+    <style>
+        body {
+            font-family: 'Assistant', sans-serif;
+        }
+        .modal-backdrop {
+            background-color: rgba(0, 0, 0, 0.5);
+        }
+        .modal {
+            max-height: 90vh;
+        }
+        .file-input-area {
+            border: 2px dashed #cbd5e1;
+            transition: all 0.2s ease-in-out;
+        }
+        .file-input-area.dragover {
+            border-color: #4f46e5;
+            background-color: #f0f2ff;
+        }
+        .thumbnail {
+            position: relative;
+        }
+        .thumbnail .remove-btn {
+            position: absolute;
+            top: -8px;
+            right: -8px;
+            background-color: #ef4444;
+            color: white;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            opacity: 0;
+            transition: opacity 0.2s;
+        }
+        .thumbnail:hover .remove-btn {
+            opacity: 1;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800">
+
+    <div id="app" class="container mx-auto p-4 md:p-8 max-w-5xl">
+        <header class="text-center mb-8">
+            <h1 class="text-4xl md:text-5xl font-bold text-gray-900">My Lora</h1>
+            <p class="text-lg text-gray-600 mt-2">יצירת מודלי LoRA מותאמים אישית עבור Stable Diffusion בקלות</p>
+        </header>
+
+        <!-- Google Auth Section -->
+        <div id="auth-section" class="flex justify-center mb-8">
+            <div id="g_id_onload"
+                 data-client_id="925429763955-ao7u9297521d6f3c8vmmj4qc31mog534.apps.googleusercontent.com"
+                 data-callback="handleCredentialResponse"
+                 data-auto_prompt="false">
+            </div>
+            <div class="g_id_signin"
+                 data-type="standard"
+                 data-shape="rectangular"
+                 data-theme="outline"
+                 data-text="signin_with"
+                 data-size="large"
+                 data-logo_alignment="left">
+            </div>
+            <button id="signout-button" onclick="handleSignoutClick()" class="hidden bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-4 rounded-lg ml-4">
+                התנתק
+            </button>
+        </div>
+        <p id="auth-status" class="text-center text-sm text-gray-500 mb-8">יש להתחבר לחשבון Google כדי להשתמש באפליקציה.</p>
+
+        <main id="main-content" class="hidden">
+            <!-- Imagen Character Creator -->
+            <div class="bg-white p-6 rounded-xl shadow-md mb-8 border border-gray-200">
+                <h2 class="text-2xl font-semibold mb-4 text-center">יצירת דמות חדשה</h2>
+                <p class="text-center text-gray-600 mb-6">אין לך מספיק תמונות? ניתן ליצור דמות חדשה באמצעות AI ולהוסיף אותה למאגר התמונות לאימון.</p>
+                <div class="flex justify-center">
+                    <button onclick="openImagenModal()" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-8 rounded-lg text-lg transition-transform transform hover:scale-105">
+                        צור דמות עם Imagen
+                    </button>
+                </div>
+            </div>
+
+            <!-- Image Uploader -->
+            <div class="bg-white p-6 rounded-xl shadow-md border border-gray-200">
+                <h2 class="text-2xl font-semibold mb-2">שלב 1: העלאת תמונות</h2>
+                <p class="text-gray-600 mb-4">גרור ושחרר לפחות 20 תמונות באיכות טובה, מזוויות ותאורות שונות.</p>
+                <div id="drop-area" class="file-input-area p-10 text-center rounded-lg cursor-pointer">
+                    <input type="file" id="file-input" multiple accept="image/*" class="hidden">
+                    <label for="file-input" class="cursor-pointer">
+                        <svg class="mx-auto h-12 w-12 text-gray-400" stroke="currentColor" fill="none" viewBox="0 0 48 48" aria-hidden="true">
+                            <path d="M28 8H12a4 4 0 00-4 4v20m32-12v8m0 0v8a4 4 0 01-4 4H12a4 4 0 01-4-4v-4m32-4l-3.172-3.172a4 4 0 00-5.656 0L28 28M8 32l9.172-9.172a4 4 0 015.656 0L28 28m0 0l4 4m4-24h8m-4-4v8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                        <p class="mt-2 text-gray-600">גרור ושחרר תמונות לכאן, או <span class="font-semibold text-indigo-600">לחץ לבחירה</span></p>
+                        <p class="text-xs text-gray-500 mt-1">PNG, JPG, WEBP</p>
+                    </label>
+                </div>
+                <div id="gallery" class="mt-6 grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-4"></div>
+                <div id="upload-summary" class="mt-4 text-center font-semibold text-lg"></div>
+            </div>
+
+            <!-- Training Section -->
+            <div class="mt-8 text-center">
+                 <button id="train-button" onclick="startTraining()" disabled class="bg-gray-400 text-white font-bold py-4 px-10 rounded-lg text-xl transition-all duration-300">
+                    התחל אימון
+                </button>
+                <p id="train-button-caption" class="text-sm text-gray-500 mt-2">יש להעלות לפחות 20 תמונות כדי להתחיל</p>
+            </div>
+            
+             <!-- Status/Progress Section -->
+            <div id="status-section" class="mt-8 bg-white p-6 rounded-xl shadow-md border border-gray-200 hidden">
+                <h3 class="text-xl font-semibold mb-4 text-center">סטטוס תהליך האימון</h3>
+                <div id="status-container" class="space-y-3">
+                     <!-- Status items will be injected here by JavaScript -->
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Imagen Modal -->
+    <div id="imagen-modal" class="fixed inset-0 z-50 overflow-y-auto modal-backdrop items-center justify-center p-4 hidden">
+        <div class="modal bg-white rounded-xl shadow-2xl w-full max-w-2xl relative" onclick="event.stopPropagation()">
+            <button onclick="closeImagenModal()" class="absolute top-4 right-4 text-gray-500 hover:text-gray-800">&times;</button>
+            <div class="p-8">
+                <h2 class="text-2xl font-bold mb-6 text-center">יצירת דמות עם Imagen</h2>
+                <form id="imagen-form" class="space-y-4">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                            <label for="gender" class="block text-sm font-medium text-gray-700">מין <span class="text-red-500">*</span></label>
+                            <select id="gender" name="gender" required class="mt-1 block w-full p-2 border border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500">
+                                <option value="">בחר...</option>
+                                <option value="אישה">אישה</option>
+                                <option value="גבר">גבר</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="ethnicity" class="block text-sm font-medium text-gray-700">מוצא אתני</label>
+                            <select id="ethnicity" name="ethnicity" class="mt-1 block w-full p-2 border border-gray-300 rounded-md shadow-sm">
+                                <option value="">ברירת מחדל</option>
+                                <option value="אשכנזי">אשכנזי</option>
+                                <option value="מזרחי">מזרחי</option>
+                                <option value="ספרדי">ספרדי</option>
+                                <option value="אתיופי">אתיופי</option>
+                                <option value="מעורב">מעורב</option>
+                            </select>
+                        </div>
+                    </div>
+                    
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div>
+                            <label for="age" class="block text-sm font-medium text-gray-700">גיל</label>
+                            <input type="number" id="age" name="age" placeholder="למשל: 30" class="mt-1 block w-full p-2 border border-gray-300 rounded-md shadow-sm">
+                        </div>
+                        <div>
+                            <label for="body-type" class="block text-sm font-medium text-gray-700">מבנה גוף</label>
+                            <select id="body-type" name="body-type" class="mt-1 block w-full p-2 border border-gray-300 rounded-md shadow-sm">
+                                <option value="">ברירת מחדל</option>
+                                <option value="רזה">רזה</option>
+                                <option value="ממוצע">ממוצע</option>
+                                <option value="אתלטי">אתלטי</option>
+                                <option value="מלא">מלא</option>
+                            </select>
+                        </div>
+                         <div>
+                            <label for="hair-color" class="block text-sm font-medium text-gray-700">צבע שיער</label>
+                            <input type="text" id="hair-color" name="hair-color" placeholder="למשל: חום כהה" class="mt-1 block w-full p-2 border border-gray-300 rounded-md shadow-sm">
+                        </div>
+                    </div>
+                    
+                    <div>
+                         <label for="clothing-style" class="block text-sm font-medium text-gray-700">סגנון לבוש / השתייכות מגזרית</label>
+                         <input type="text" id="clothing-style" name="clothing-style" placeholder="למשל: לבוש מודרני, חרדי, דתי-לאומי" class="mt-1 block w-full p-2 border border-gray-300 rounded-md shadow-sm">
+                    </div>
+
+                    <div class="border-t pt-4">
+                        <p class="text-center font-semibold mb-2">או, העלה תמונת פנים</p>
+                        <input type="file" id="face-upload" accept="image/*" class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-indigo-50 file:text-indigo-600 hover:file:bg-indigo-100">
+                    </div>
+
+                    <div class="pt-6 text-center">
+                        <button type="submit" id="generate-image-btn" class="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-4 rounded-lg">
+                           צור והוסף תמונה
+                        </button>
+                        <div id="image-gen-spinner" class="hidden mt-4">
+                            <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600 mx-auto"></div>
+                            <p class="mt-2">יוצר תמונה, נא להמתין...</p>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+
+    <script>
+        // --- State Management ---
+        let uploadedFiles = [];
+        let tokenClient;
+        let gapiInited = false;
+        let gisInited = false;
+        let accessToken = null;
+        
+        const CLIENT_ID = '925429763955-ao7u9297521d6f3c8vmmj4qc31mog534.apps.googleusercontent.com';
+        const SCOPES = 'https://www.googleapis.com/auth/drive.file';
+        const MIN_IMAGES = 20;
+
+        // --- DOM Elements ---
+        const dropArea = document.getElementById('drop-area');
+        const fileInput = document.getElementById('file-input');
+        const gallery = document.getElementById('gallery');
+        const trainButton = document.getElementById('train-button');
+        const trainButtonCaption = document.getElementById('train-button-caption');
+        const uploadSummary = document.getElementById('upload-summary');
+        const mainContent = document.getElementById('main-content');
+        const authSection = document.getElementById('auth-section');
+        const authStatus = document.getElementById('auth-status');
+        const signoutButton = document.getElementById('signout-button');
+        const statusSection = document.getElementById('status-section');
+        const statusContainer = document.getElementById('status-container');
+        const imagenModal = document.getElementById('imagen-modal');
+        const imagenForm = document.getElementById('imagen-form');
+        const generateImageBtn = document.getElementById('generate-image-btn');
+        const imageGenSpinner = document.getElementById('image-gen-spinner');
+
+        // --- Initialization ---
+        window.onload = () => {
+            gapi.load('client', initializeGapiClient);
+            
+            tokenClient = google.accounts.oauth2.initTokenClient({
+                client_id: CLIENT_ID,
+                scope: SCOPES,
+                callback: (tokenResponse) => {
+                    accessToken = tokenResponse.access_token;
+                    gapi.client.setToken(tokenResponse);
+                    showMainContent();
+                },
+            });
+            gisInited = true;
+
+            setupDragAndDrop();
+        };
+
+        async function initializeGapiClient() {
+            await gapi.client.init({
+                discoveryDocs: ['https://www.googleapis.com/discovery/v1/apis/drive/v3/rest'],
+            });
+            gapiInited = true;
+        }
+
+        function handleCredentialResponse(response) {
+            // This is for the Sign-In button, which provides an ID token.
+            // For API access, we need an access token, which we get via tokenClient.
+            console.log("ID token received, now requesting access token.");
+            requestAccessToken();
+        }
+        
+        function requestAccessToken() {
+            if (gapiInited && gisInited) {
+                tokenClient.requestAccessToken({ prompt: 'consent' });
+            } else {
+                 console.error("GAPI or GIS not initialized yet.");
+            }
+        }
+
+        function handleSignoutClick() {
+            if (accessToken) {
+                google.accounts.oauth2.revoke(accessToken, () => {
+                    console.log('Access token revoked.');
+                    accessToken = null;
+                    gapi.client.setToken(null);
+                    hideMainContent();
+                });
+            }
+        }
+        
+        function showMainContent() {
+            mainContent.classList.remove('hidden');
+            authSection.querySelector('.g_id_signin').classList.add('hidden');
+            signoutButton.classList.remove('hidden');
+            authStatus.textContent = "מחובר בהצלחה לחשבון Google.";
+            authStatus.classList.add('text-green-600');
+        }
+
+        function hideMainContent() {
+            mainContent.classList.add('hidden');
+            authSection.querySelector('.g_id_signin').classList.remove('hidden');
+            signoutButton.classList.add('hidden');
+            authStatus.textContent = "יש להתחבר לחשבון Google כדי להשתמש באפליקציה.";
+            authStatus.classList.remove('text-green-600');
+        }
+
+
+        // --- UI & Event Handlers ---
+        function setupDragAndDrop() {
+            ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+                dropArea.addEventListener(eventName, preventDefaults, false);
+            });
+
+            ['dragenter', 'dragover'].forEach(eventName => {
+                dropArea.addEventListener(eventName, () => dropArea.classList.add('dragover'), false);
+            });
+
+            ['dragleave', 'drop'].forEach(eventName => {
+                dropArea.addEventListener(eventName, () => dropArea.classList.remove('dragover'), false);
+            });
+
+            dropArea.addEventListener('drop', handleDrop, false);
+            fileInput.addEventListener('change', (e) => handleFiles(e.target.files));
+        }
+
+        function preventDefaults(e) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+
+        function handleDrop(e) {
+            let dt = e.dataTransfer;
+            let files = dt.files;
+            handleFiles(files);
+        }
+
+        function handleFiles(files) {
+            [...files].forEach(file => {
+                if (file.type.startsWith('image/')) {
+                    uploadedFiles.push(file);
+                }
+            });
+            updateGallery();
+        }
+
+        function updateGallery() {
+            gallery.innerHTML = '';
+            uploadedFiles.forEach((file, index) => {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const div = document.createElement('div');
+                    div.className = 'thumbnail w-full h-24 bg-gray-200 rounded-lg overflow-hidden';
+                    div.innerHTML = `
+                        <img src="${e.target.result}" alt="${file.name}" class="w-full h-full object-cover">
+                        <div class="remove-btn" onclick="removeFile(${index})">&times;</div>
+                    `;
+                    gallery.appendChild(div);
+                };
+                reader.readAsDataURL(file);
+            });
+            updateTrainButtonState();
+        }
+        
+        function removeFile(index) {
+            uploadedFiles.splice(index, 1);
+            updateGallery();
+        }
+
+        function updateTrainButtonState() {
+             uploadSummary.textContent = `נבחרו ${uploadedFiles.length} / ${MIN_IMAGES} תמונות`;
+            if (uploadedFiles.length >= MIN_IMAGES) {
+                trainButton.disabled = false;
+                trainButton.classList.remove('bg-gray-400');
+                trainButton.classList.add('bg-green-600', 'hover:bg-green-700', 'cursor-pointer');
+                trainButtonCaption.textContent = 'מוכן להתחיל באימון!';
+            } else {
+                trainButton.disabled = true;
+                trainButton.classList.add('bg-gray-400');
+                trainButton.classList.remove('bg-green-600', 'hover:bg-green-700', 'cursor-pointer');
+                trainButtonCaption.textContent = `יש להעלות לפחות ${MIN_IMAGES} תמונות כדי להתחיל`;
+            }
+        }
+        
+        // --- Imagen Modal Logic ---
+        function openImagenModal() {
+            imagenModal.style.display = 'flex';
+        }
+        
+        function closeImagenModal() {
+            imagenModal.style.display = 'none';
+        }
+        
+        imagenModal.addEventListener('click', (e) => {
+           if (e.target === imagenModal) closeImagenModal();
+        });
+        
+        imagenForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            generateImageBtn.disabled = true;
+            imageGenSpinner.classList.remove('hidden');
+            
+            const formData = new FormData(imagenForm);
+            const faceFile = formData.get('face-upload');
+            
+            let prompt = `תמונה פוטוריאליסטית באיכות גבוהה של פנים, ${formData.get('gender') || 'אדם'}`;
+            if(formData.get('ethnicity')) prompt += `, ממוצא ${formData.get('ethnicity')}`;
+            if(formData.get('age')) prompt += `, בגיל ${formData.get('age')}`;
+            if(formData.get('body-type')) prompt += `, עם מבנה גוף ${formData.get('body-type')}`;
+            if(formData.get('hair-color')) prompt += `, שיער בצבע ${formData.get('hair-color')}`;
+            if(formData.get('clothing-style')) prompt += `, בסגנון לבוש ${formData.get('clothing-style')}`;
+             prompt += `, צילום מקצועי, תאורת סטודיו.`
+
+            console.log("Generated prompt:", prompt);
+            
+            // This is a mock API call since we can't use the real Imagen API client-side without a backend proxy.
+            // We'll return a placeholder image.
+            
+            await new Promise(resolve => setTimeout(resolve, 2000)); // Simulate network latency
+            
+            const placeholderUrl = `https://placehold.co/512x512/E2E8F0/4A5568?text=Imagen+Result`;
+            
+            fetch(placeholderUrl)
+                .then(res => res.blob())
+                .then(blob => {
+                    const newFile = new File([blob], `imagen-generated-${Date.now()}.jpg`, { type: 'image/jpeg' });
+                    uploadedFiles.push(newFile);
+                    updateGallery();
+                    closeImagenModal();
+                })
+                .catch(err => {
+                    console.error("Error fetching placeholder:", err);
+                    alert("שגיאה ביצירת התמונה.");
+                })
+                .finally(() => {
+                    generateImageBtn.disabled = false;
+                    imageGenSpinner.classList.add('hidden');
+                });
+        });
+
+        // --- Training & Google API Logic ---
+        
+        function addStatus(text, type = 'pending') {
+            const statusItem = document.createElement('div');
+            let icon;
+            let colorClass;
+
+            switch(type) {
+                case 'success':
+                    icon = '✓';
+                    colorClass = 'text-green-600';
+                    break;
+                case 'error':
+                    icon = '✗';
+                    colorClass = 'text-red-600';
+                    break;
+                case 'link':
+                    icon = '🔗';
+                    colorClass = 'text-blue-600';
+                    break;
+                default:
+                    icon = `<div class="animate-spin rounded-full h-4 w-4 border-b-2 border-gray-900 mr-2"></div>`;
+                    colorClass = 'text-gray-800';
+            }
+            
+            statusItem.className = `flex items-center p-2 rounded ${colorClass}`;
+            statusItem.innerHTML = `<span class="font-bold ml-3 text-lg">${icon}</span> <span>${text}</span>`;
+            statusContainer.appendChild(statusItem);
+            return statusItem;
+        }
+
+        async function startTraining() {
+            if (!accessToken) {
+                alert("יש להתחבר לחשבון Google תחילה.");
+                requestAccessToken();
+                return;
+            }
+            if (uploadedFiles.length < MIN_IMAGES) {
+                alert(`יש להעלות לפחות ${MIN_IMAGES} תמונות.`);
+                return;
+            }
+            
+            trainButton.disabled = true;
+            statusSection.classList.remove('hidden');
+            statusContainer.innerHTML = '';
+            
+            const folderName = `MyLora_Training_${new Date().toISOString().replace(/[:.]/g, '-')}`;
+            
+            try {
+                // 1. Create folder in Google Drive
+                const statusFolder = addStatus('יוצר תיקייה ב-Google Drive...');
+                const folderId = await createDriveFolder(folderName);
+                statusFolder.innerHTML = `<span class="font-bold ml-3 text-lg">✓</span> <span>תיקייה "${folderName}" נוצרה בהצלחה.</span>`;
+                statusFolder.classList.add('text-green-600');
+                
+                // 2. Upload images
+                const statusUpload = addStatus(`מעלה ${uploadedFiles.length} תמונות...`);
+                await uploadFilesToDrive(folderId, uploadedFiles);
+                statusUpload.innerHTML = `<span class="font-bold ml-3 text-lg">✓</span> <span>כל התמונות הועלו בהצלחה.</span>`;
+                statusUpload.classList.add('text-green-600');
+                
+                // 3. Provide Colab link
+                const colabNotebookUrl = 'https://colab.research.google.com/github/huggingface/notebooks/blob/main/diffusers/sd_dreambooth_lo_ra.ipynb'; // Example notebook
+                const trainingFolderPath = folderName; // In a real scenario, you'd pass the folderId or full path
+                
+                const finalLinkHtml = `הכל מוכן! <a href="${colabNotebookUrl}" target="_blank" class="font-bold underline hover:text-indigo-800">לחץ כאן כדי לפתוח את Google Colab</a> ולהתחיל את האימון. יהיה עליך להריץ את התאים במחברת. השתמש בנתיב הבא עבור התמונות שלך: <strong>${trainingFolderPath}</strong>`;
+                addStatus(finalLinkHtml, 'link');
+
+            } catch (error) {
+                console.error('Training process failed:', error);
+                addStatus(`שגיאה בתהליך: ${error.message || 'לא ידוע'}`, 'error');
+            } finally {
+                trainButton.disabled = false; // Re-enable for another try
+            }
+        }
+        
+        async function createDriveFolder(folderName) {
+            const fileMetadata = {
+                'name': folderName,
+                'mimeType': 'application/vnd.google-apps.folder'
+            };
+            try {
+                const response = await gapi.client.drive.files.create({
+                    resource: fileMetadata,
+                    fields: 'id'
+                });
+                return response.result.id;
+            } catch (err) {
+                console.error("Error creating folder:", err);
+                throw new Error("Failed to create Google Drive folder.");
+            }
+        }
+        
+        async function uploadFilesToDrive(folderId, files) {
+            for (let i = 0; i < files.length; i++) {
+                const file = files[i];
+                const fileMetadata = {
+                    'name': file.name,
+                    'parents': [folderId]
+                };
+
+                const reader = new FileReader();
+                await new Promise((resolve, reject) => {
+                    reader.onload = resolve;
+                    reader.onerror = reject;
+                    reader.readAsArrayBuffer(file);
+                });
+
+                const media = {
+                    mimeType: file.type,
+                    body: reader.result
+                };
+                
+                try {
+                    // Using multipart upload as it's robust
+                    const form = new FormData();
+                    form.append('metadata', new Blob([JSON.stringify(fileMetadata)], { type: 'application/json' }));
+                    form.append('file', new Blob([media.body], { type: media.mimeType }));
+
+                    const uploadResponse = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
+                        method: 'POST',
+                        headers: {
+                            'Authorization': `Bearer ${accessToken}`
+                        },
+                        body: form
+                    });
+
+                    if (!uploadResponse.ok) {
+                        const errorBody = await uploadResponse.json();
+                        throw new Error(`Failed to upload ${file.name}: ${errorBody.error.message}`);
+                    }
+                    console.log(`Uploaded ${file.name} successfully.`);
+                } catch (err) {
+                     console.error("Upload error:", err);
+                     throw err;
+                }
+            }
+        }
+    </script>
+
+</body>
+</html>
